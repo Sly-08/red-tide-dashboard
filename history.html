@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>History | RUBY Monitoring</title>
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: url('underwaterpic.jpg') no-repeat center center/cover;
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0, 0, 0, 0.5);
+      z-index: 0;
+    }
+    header {
+      background: #00c853;
+      color: white;
+      padding: 15px 40px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: bold;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+    }
+    header h1 {
+      font-size: 1.2em;
+      margin: 0;
+      letter-spacing: 0.5px;
+    }
+    .nav-links {
+      display: flex;
+      gap: 20px;
+      align-items: center;
+    }
+    .nav-links a {
+      color: white;
+      text-decoration: none;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: transform 0.2s ease, opacity 0.3s;
+    }
+    .nav-links a:hover {
+      transform: scale(1.1);
+      opacity: 0.9;
+    }
+    .content {
+      position: relative;
+      z-index: 1;
+      padding: 30px;
+      color: #fff;
+      text-align: center;
+    }
+    .content h2 {
+      text-shadow: 2px 2px 8px rgba(0,0,0,0.6);
+      margin-bottom: 20px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: rgba(255, 255, 255, 0.95);
+      border-radius: 10px;
+      overflow: hidden;
+      backdrop-filter: blur(5px);
+    }
+    table th, table td {
+      padding: 12px;
+      text-align: center;
+      border: 1px solid #ddd;
+      color: #333;
+    }
+    table th {
+      background: #00c853;
+      color: white;
+    }
+    table tr:nth-child(even) {
+      background: rgba(240, 240, 240, 0.9);
+    }
+    .badge {
+      padding: 4px 8px;
+      border-radius: 6px;
+      color: white;
+      font-size: 12px;
+      font-weight: bold;
+      display: inline-block;
+      min-width: 65px;
+    }
+    .safe { background: #2e7d32; }
+    .warning { background: #fbc02d; color: black; }
+    .danger { background: #c62828; }
+    .chart-container {
+      margin-top: 25px;
+      background: rgba(255, 255, 255, 0.95);
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+    }
+    @media (max-width: 768px) {
+      .nav-links { flex-wrap: wrap; gap: 10px; }
+      table { font-size: 14px; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>RUBY | Real Time Unsupervised Bloom System</h1>
+    <div class="nav-links">
+      <a href="dashboard.html"><i class="fas fa-dashboard"></i> Dashboard</a>
+      <a href="map.html"><i class="fas fa-map-marked-alt"></i> Map</a>
+      <a href="#" onclick="logout()"><i class="fas fa-sign-out-alt"></i> Logout</a>
+    </div>
+  </header>
+
+  <div class="content">
+    <h2>📊 Recorded Data</h2>
+    <table id="historyTable">
+      <thead>
+        <tr>
+          <th>Timestamp (Philippine Time)</th>
+          <th>Temperature (°C)</th>
+          <th>pH</th>
+          <th>Turbidity (NTU)</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <div class="chart-container">
+      <canvas id="historyChart"></canvas>
+    </div>
+  </div>
+
+ <script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyAN6dv1k6wwqWT3pGn0jqUnjsGtevRh-iA",
+    authDomain: "red-tide-monitoring-project.firebaseapp.com",
+    databaseURL: "https://red-tide-monitoring-project-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "red-tide-monitoring-project",
+    storageBucket: "red-tide-monitoring-project.firebasestorage.app",
+    messagingSenderId: "39343588338",
+    appId: "1:39343588338:web:991a6878a0aaee1651216b",
+    measurementId: "G-QSVFVPPQM5"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.database();
+
+  auth.onAuthStateChanged(user => {
+    if (!user) window.location.href = "main.html";
+  });
+
+  function logout() {
+    auth.signOut().then(() => window.location.href = "main.html");
+  }
+
+  const tableBody = document.querySelector("#historyTable tbody");
+  const labels = [], tempData = [], phData = [], turbData = [];
+
+  const ctx = document.getElementById("historyChart").getContext("2d");
+  const historyChart = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: "Temperature (°C)",
+          data: tempData,
+          borderColor: "red",
+          backgroundColor: "rgba(255,0,0,0.2)",
+          tension: 0.3
+        },
+        {
+          label: "pH",
+          data: phData,
+          borderColor: "blue",
+          backgroundColor: "rgba(0,255,0,0.2)",
+          tension: 0.3
+        },
+        {
+          label: "Turbidity (NTU)",
+          data: turbData,
+          borderColor: "green",
+          backgroundColor: "rgba(0,0,255,0.2)",
+          tension: 0.3
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { position: "top" },
+        title: { display: true, text: "Sensor Data Trends" }
+      }
+    }
+  });
+
+  function getStatus(temp, ph, turb) {
+    if (temp > 35 || ph < 6.5 || ph > 8.5 || turb > 100) {
+      return { text: "Danger", cls: "danger" };
+    } else if (turb > 50 || temp > 30) {
+      return { text: "Warning", cls: "warning" };
+    } else {
+      return { text: "Safe", cls: "safe" };
+    }
+  }
+
+  // ✅ Always show PHILIPPINE TIME
+  function formatPhilippineTime(timestamp) {
+    const options = {
+      timeZone: "Asia/Manila",
+      year: "numeric", month: "long", day: "numeric",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+      hour12: true
+    };
+    return new Date(timestamp * 1000).toLocaleString("en-PH", options);
+  }
+
+  db.ref("history").limitToLast(50).on("child_added", snapshot => {
+    const entry = snapshot.val();
+    const status = getStatus(entry.temperature, entry.ph, entry.turbidity);
+
+    const formattedTime = formatPhilippineTime(entry.timestamp);
+    const shortTime = new Date(entry.timestamp * 1000).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila" });
+
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td>${formattedTime}</td>
+      <td>${entry.temperature.toFixed(2)}</td>
+      <td>${entry.ph.toFixed(2)}</td>
+      <td>${entry.turbidity.toFixed(2)}</td>
+      <td><span class="badge ${status.cls}">${status.text}</span></td>
+    `;
+    tableBody.prepend(row);
+
+    labels.push(shortTime);
+    tempData.push(entry.temperature);
+    phData.push(entry.ph);
+    turbData.push(entry.turbidity);
+
+    if (labels.length > 50) {
+      labels.shift();
+      tempData.shift();
+      phData.shift();
+      turbData.shift();
+    }
+    historyChart.update();
+  });
+</script>
+
+</body>
+</html>

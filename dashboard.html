@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Dashboard | RUBY</title>
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; background: url('underwaterpic.jpg') no-repeat center center/cover; }
+
+    header {
+      background: #05cd44;
+      color: white;
+      padding: 15px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { margin: 0; font-size: 20px; }
+    nav { display: flex; gap: 15px; }
+    nav a { color: white; text-decoration: none; font-weight: bold; }
+    nav a:hover { text-decoration: underline; }
+
+    .container { padding: 20px; }
+
+    .sensor-grid {
+      display: flex;
+      gap: 20px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .card {
+      flex: 1;
+      min-width: 230px;
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: 0 0 8px rgba(0,0,0,0.1);
+      color: #333;
+      transition: transform 0.3s ease, box-shadow 0.3s ease;
+    }
+    .card:hover { transform: translateY(-5px); box-shadow: 0 10px 18px rgba(0,0,0,0.2); }
+
+    .temperature { background: linear-gradient(135deg, #ffebee, #ed3749); }
+    .ph { background: linear-gradient(135deg, #e8f5e9, #65eb69); }
+    .turbidity { background: linear-gradient(135deg, #e3f2fd, #4da5ee); }
+    .algae { background: linear-gradient(135deg, #f3e5f5, #ba68c8); }
+
+    .icon { font-size: 36px; margin-bottom: 8px; display: inline-block; }
+    .icon.thermo { color: #c62828; }
+    .icon.beaker { color: #2e7d32; }
+    .icon.water { color: #1565c0; }
+    .icon.algae { color: #6a1b9a; }
+
+    .status-card {
+      margin-top: 20px;
+      padding: 15px;
+      border-radius: 10px;
+      background: rgb(98, 213, 233);
+      box-shadow: 0 0 8px rgba(0,0,0,0.1);
+      font-weight: bold;
+    }
+
+    .chart-card {
+      margin-top: 20px;
+      padding: 20px;
+      background: rgba(255, 255, 255, 0.538);
+      border-radius: 10px;
+      box-shadow: 0 0 8px rgb(0, 0, 0);
+    }
+
+    @media (max-width: 768px) {
+      .sensor-grid { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>RUBY | Real Time Unsupervised Bloom System</h1>
+    <nav>
+      <a href="history.html"><i class="fas fa-history"></i> History</a>
+      <a href="map.html"><i class="fas fa-map-marked-alt"></i> Map</a>
+      <a href="#" id="logoutBtn"><i class="fas fa-sign-out-alt"></i> Logout</a>
+    </nav>
+  </header>
+
+  <div class="container">
+    <div class="sensor-grid">
+      <div class="card temperature">
+        <i class="fas fa-thermometer-half icon thermo"></i>
+        <h3>Temperature</h3>
+        <p id="temperatureValue">-- °C</p>
+      </div>
+      <div class="card ph">
+        <i class="fas fa-flask icon beaker"></i>
+        <h3>pH Level</h3>
+        <p id="phValue">--</p>
+      </div>
+      <div class="card turbidity">
+        <i class="fas fa-water icon water"></i>
+        <h3>Turbidity</h3>
+        <p id="turbidityValue">-- NTU</p>
+      </div>
+      <div class="card algae">
+        <i class="fas fa-seedling icon algae"></i>
+        <h3>Algal Growth</h3>
+        <p id="algaeValue">--%</p>
+      </div>
+    </div>
+
+    <div class="status-card">
+      <i class="fas fa-info-circle"></i> Status: <span id="statusText">--</span>
+    </div>
+
+    <div class="chart-card">
+      <h3><i class="fas fa-chart-line"></i> Data Trends</h3>
+      <canvas id="sensorChart"></canvas>
+    </div>
+  </div>
+
+<script>
+  // Firebase Config
+  const firebaseConfig = {
+    apiKey: "AIzaSyAN6dv1k6wwqWT3pGn0jqUnjsGtevRh-iA",
+    authDomain: "red-tide-monitoring-project.firebaseapp.com",
+    databaseURL: "https://red-tide-monitoring-project-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "red-tide-monitoring-project",
+    storageBucket: "red-tide-monitoring-project.appspot.com",
+    messagingSenderId: "39343588338",
+    appId: "1:39343588338:web:991a6878a0aaee1651216b"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.database();
+  const auth = firebase.auth();
+
+  // 🔹 LIVE SENSOR DATA
+  db.ref("sensors").on("value", snap => {
+    const d = snap.val();
+    if (!d) return;
+
+    document.getElementById("temperatureValue").textContent = (d.temperature ?? "--") + " °C";
+    document.getElementById("phValue").textContent = (d.ph ?? "--");
+    document.getElementById("turbidityValue").textContent = (d.turbidity ?? "--") + " NTU";
+    document.getElementById("algaeValue").textContent = (d.algae ?? "--") + "%";
+
+    let status = "✅ Normal Conditions";
+    if (d.algae > 60 || d.temperature > 30 || d.ph < 6.5 || d.ph > 8.5 || d.turbidity > 100) {
+      status = "⚠️ Possible Algal Bloom Detected";
+    }
+    document.getElementById("statusText").textContent = status;
+  });
+
+  // 🔹 CHART INITIALIZATION
+  const ctx = document.getElementById("sensorChart").getContext("2d");
+  const chart = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: [],
+      datasets: [
+        { label: "Temperature (°C)", data: [], borderColor: "red", fill: false },
+        { label: "pH Level", data: [], borderColor: "green", fill: false },
+        { label: "Turbidity (NTU)", data: [], borderColor: "blue", fill: false },
+        { label: "Algal Growth (%)", data: [], borderColor: "purple", fill: false }
+      ]
+    },
+    options: {
+      responsive: true,
+      scales: {
+        x: {
+          type: "time",
+          time: { unit: "second", tooltipFormat: "HH:mm:ss" },
+          title: { display: true, text: "Time" }
+        },
+        y: { beginAtZero: true }
+      },
+      plugins: { legend: { position: "bottom" } }
+    }
+  });
+
+  // 🔹 REAL-TIME CHART UPDATER (from /sensors)
+  const timeLabels = [];
+  const tempData = [];
+  const phData = [];
+  const turbData = [];
+  const algaeData = [];
+
+  db.ref("sensors").on("value", snap => {
+    const d = snap.val();
+    if (!d) return;
+
+    const now = new Date();
+    timeLabels.push(now);
+    tempData.push(parseFloat(d.temperature ?? 0));
+    phData.push(parseFloat(d.ph ?? 0));
+    turbData.push(parseFloat(d.turbidity ?? 0));
+    algaeData.push(parseFloat(d.algae ?? 0));
+
+    // Keep last 10 points to stay lightweight
+    if (timeLabels.length > 10) {
+      timeLabels.shift();
+      tempData.shift();
+      phData.shift();
+      turbData.shift();
+      algaeData.shift();
+    }
+
+    chart.data.labels = timeLabels;
+    chart.data.datasets[0].data = tempData;
+    chart.data.datasets[1].data = phData;
+    chart.data.datasets[2].data = turbData;
+    chart.data.datasets[3].data = algaeData;
+    chart.update("none");
+  });
+
+  // 🔹 LOGOUT
+  document.getElementById("logoutBtn").onclick = () => {
+    auth.signOut().then(() => location.href = "main.html");
+  };
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+                                                                                                                                                                                                                                                                                                                                   
+
+
+
+
+

@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Map | RUBY Monitoring</title>
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+  <!-- Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f5fff7;
+      transition: background 0.3s ease;
+    }
+
+    /* Header Bar */
+    header {
+      background: #00c853;
+      color: white;
+      padding: 15px 40px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: bold;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+      z-index: 10;
+    }
+
+    header h1 {
+      font-size: 1.2em;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 20px;
+      align-items: center;
+    }
+
+    .nav-links a {
+      color: white;
+      text-decoration: none;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      opacity: 0.9;
+      transform: scale(1.05);
+    }
+
+    #userEmail {
+      font-size: 14px;
+      opacity: 0.9;
+      font-weight: normal;
+    }
+
+    /* Map Section */
+    .map-container {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      transition: all 0.4s ease;
+    }
+
+    #map {
+      width: 90%;
+      height: 450px; /* default smaller height */
+      border-radius: 15px;
+      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.2);
+      border: 3px solid #00c853;
+      transition: all 0.4s ease;
+    }
+
+    /* Fullscreen map mode */
+    .fullscreen #map {
+      width: 100%;
+      height: calc(100vh - 80px);
+      border-radius: 0;
+      border: none;
+    }
+
+    /* Buttons */
+    .map-buttons {
+      position: absolute;
+      top: 100px;
+      right: 40px;
+      z-index: 999;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .map-btn {
+      background: #00c853;
+      color: white;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.2);
+      transition: background 0.3s, transform 0.2s;
+    }
+
+    .map-btn:hover {
+      background: #00a84d;
+      transform: scale(1.05);
+    }
+
+    @media (max-width: 768px) {
+      #map {
+        width: 95%;
+        height: 350px;
+      }
+      .nav-links { flex-wrap: wrap; gap: 10px; }
+      .map-buttons { right: 20px; top: 90px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header>
+    <h1><i class="fas fa-map-marked-alt"></i> RUBY | Real Time Unsupervised Bloom System</h1>
+    <div class="nav-links">
+      <a href="dashboard.html"><i class="fas fa-tachometer-alt"></i> Dashboard</a>
+      <a href="map.html"><i class="fas fa-map-marked-alt"></i> Map</a>
+      <a href="history.html"><i class="fas fa-history"></i> History</a>
+      <a href="#" onclick="logout()"><i class="fas fa-sign-out-alt"></i> Logout</a>
+      <span id="userEmail"></span>
+    </div>
+  </header>
+
+  <!-- Map & Buttons -->
+  <div class="map-container" id="mapContainer">
+    <div id="map"></div>
+
+    <div class="map-buttons">
+      <button class="map-btn" id="expandBtn"><i class="fas fa-expand"></i> Expand</button>
+      <button class="map-btn" id="collapseBtn" style="display:none;"><i class="fas fa-compress"></i> Back</button>
+    </div>
+  </div>
+
+  <script>
+    // Firebase Config
+    const firebaseConfig = {
+      apiKey: "AIzaSyAN6dv1k6wwqWT3pGn0jqUnjsGtevRh-iA",
+      authDomain: "red-tide-monitoring-project.firebaseapp.com",
+      databaseURL: "https://red-tide-monitoring-project-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "red-tide-monitoring-project",
+      storageBucket: "red-tide-monitoring-project.firebasestorage.app",
+      messagingSenderId: "39343588338",
+      appId: "1:39343588338:web:991a6878a0aaee1651216b",
+      measurementId: "G-QSVFVPPQM5"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.database();
+
+    // Auth Guard
+    auth.onAuthStateChanged(user => {
+      if (user) {
+        document.getElementById("userEmail").textContent = "Welcome, " + (user.displayName || user.email);
+      } else {
+        window.location.href = "main.html";
+      }
+    });
+
+    function logout() {
+      auth.signOut().then(() => window.location.href = "main.html");
+    }
+
+    // Initialize Map
+    const map = L.map("map", {
+      zoomControl: true,
+      scrollWheelZoom: true,
+      dragging: true,
+      doubleClickZoom: true,
+      minZoom: 5,
+      maxZoom: 18
+    }).setView([13.9405, 120.7356], 9);
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "© OpenStreetMap contributors"
+    }).addTo(map);
+
+    const markers = {};
+
+    // Load Sensor Locations
+    db.ref("sensorLocations").on("value", (snapshot) => {
+      const sensors = snapshot.val();
+      if (!sensors) return;
+
+      const bounds = [];
+
+      Object.keys(sensors).forEach((key) => {
+        const s = sensors[key];
+        if (!s.lat || !s.lng) return;
+
+        const { lat, lng, name, phLevel, temperature, turbidity } = s;
+        const status =
+          (phLevel < 6.5 || phLevel > 8.5 || turbidity > 1000)
+            ? "danger"
+            : (phLevel >= 6.5 && phLevel < 7 || phLevel > 8 && phLevel <= 8.5 || turbidity > 500)
+              ? "warning"
+              : "safe";
+
+        const color = status === "danger" ? "red" : status === "warning" ? "orange" : "green";
+        const popup = `
+          <b>${name || key}</b><br>
+          🌡 Temp: ${temperature?.toFixed(2)} °C<br>
+          ⚗ pH: ${phLevel?.toFixed(2)}<br>
+          💧 Turbidity: ${turbidity?.toFixed(2)} NTU<br>
+          Status: <b style="color:${color}">${status.toUpperCase()}</b>
+        `;
+
+        const icon = L.divIcon({
+          html: `<i class="fas fa-map-marker-alt" style="color:${color}; font-size:22px;"></i>`,
+          iconSize: [20, 30],
+          className: ""
+        });
+
+        if (markers[key]) {
+          markers[key].setLatLng([lat, lng]).setPopupContent(popup);
+        } else {
+          markers[key] = L.marker([lat, lng], { icon }).addTo(map).bindPopup(popup);
+        }
+
+        bounds.push([lat, lng]);
+      });
+
+      if (bounds.length > 0) {
+        map.fitBounds(bounds, { padding: [40, 40] });
+      }
+    });
+
+    // Expand / Collapse buttons
+    const mapContainer = document.getElementById("mapContainer");
+    const expandBtn = document.getElementById("expandBtn");
+    const collapseBtn = document.getElementById("collapseBtn");
+
+    expandBtn.addEventListener("click", () => {
+      mapContainer.classList.add("fullscreen");
+      expandBtn.style.display = "none";
+      collapseBtn.style.display = "block";
+      map.invalidateSize(); // Refresh map layout
+    });
+
+    collapseBtn.addEventListener("click", () => {
+      mapContainer.classList.remove("fullscreen");
+      collapseBtn.style.display = "none";
+      expandBtn.style.display = "block";
+      map.invalidateSize();
+    });
+  </script>
+</body>
+</html>
+
+
+
